@@ -30,14 +30,31 @@ def kill_port(port: int):
         pass
 
 
-def start_server(web_app_dir: str, port: int) -> subprocess.Popen:
+def start_server(web_app_dir: str, port: int, log_path=None) -> subprocess.Popen:
+    
+    #Turnaround:
+    #Each server is runned as a subprocess, writing stderr and stdout to PIPE, the
+    #parent does not read from PIPE by code design (i don't know why???), this means
+    # at some point the server will be blocked to write on a full PIPE and cannot respond to
+    #GET /api/state/.
+    #Solution was to redirect err and out on /dev/null or to log_file if requested
+
+
     kill_port(port)
-    return subprocess.Popen(
-        [sys.executable, "server.py", "--port", str(port)],
-        cwd=web_app_dir,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    if log_path is None:
+        return subprocess.Popen(
+            [sys.executable, "-u", "server.py", "--port", str(port)],
+            cwd=web_app_dir,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    with open(log_path, "ab") as log_file:  # child keeps its own inherited handle
+        return subprocess.Popen(
+            [sys.executable, "-u", "server.py", "--port", str(port)],
+            cwd=web_app_dir,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+        )
 
 
 def wait_for_server(port: int, host: str = "localhost", timeout: int = 10) -> bool:
