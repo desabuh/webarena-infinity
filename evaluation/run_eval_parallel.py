@@ -79,6 +79,60 @@ def _make_qwen_agent(*, max_steps, timeout, headless, **_kw):
     return Qwen35VLAgent(max_steps=max_steps, timeout=timeout, headless=headless)
 
 
+def _make_ollama_llm():
+    """Local model served by Ollama, via browser-use's ChatOllama (text-only by default).
+
+    Env vars:
+      OLLAMA_MODEL        model tag (default: lfm3) <- this was a test model, this can be changed
+      OLLAMA_HOST         server URL (default: http://localhost:11434) <- this is generally OLLAMA default endpoint
+      OLLAMA_NUM_CTX      context window; Ollama's default is small and silently
+                          truncates the prompt (default: 32768)
+      OLLAMA_TEMPERATURE  optional sampling temperature (unset = model default)
+      OLLAMA_TIMEOUT      per-request timeout in seconds (default: 300)
+    """
+    from browser_use.llm.ollama.chat import ChatOllama
+
+    options = {"num_ctx": int(os.environ.get("OLLAMA_NUM_CTX", "32768"))}
+    if os.environ.get("OLLAMA_TEMPERATURE"):
+        options["temperature"] = float(os.environ["OLLAMA_TEMPERATURE"])
+    return ChatOllama(
+        model=os.environ.get("OLLAMA_MODEL", "lfm3"),
+        host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
+        timeout=float(os.environ.get("OLLAMA_TIMEOUT", "300")),
+        ollama_options=options,
+    )
+
+
+def _make_openai_compat_llm():
+    """Any OpenAI-compatible server (vLLM, SGLang, llama.cpp, Ollama /v1), via browser-use's ChatOpenAI.
+
+    Env vars:
+      LLM_MODEL              served model name, e.g. Qwen/Qwen2.5-7B-Instruct (required)
+      LLM_BASE_URL           server URL including /v1 (default: http://localhost:8100/v1) <-default endpoint
+      LLM_API_KEY            only if the server enforces one (default: "EMPTY")
+      LLM_TEMPERATURE        sampling temperature (default: 0.2, browser-use default)
+      LLM_FREQUENCY_PENALTY  frequency penalty (default: 0.3, browser-use default)
+      LLM_MAX_TOKENS         max completion tokens per step (default: 4096)
+      LLM_TIMEOUT            per-request timeout in seconds (default: 300)
+    """
+    from browser_use.llm.openai.chat import ChatOpenAI
+
+    model = os.environ.get("LLM_MODEL")
+    if not model:
+        raise RuntimeError("LLM_MODEL environment variable not set")
+    return ChatOpenAI(
+        model=model,
+        base_url=os.environ.get("LLM_BASE_URL", "http://localhost:8100/v1"),
+        api_key=os.environ.get("LLM_API_KEY", "EMPTY"),
+        temperature=float(os.environ.get("LLM_TEMPERATURE", "0.2")),
+        frequency_penalty=float(os.environ.get("LLM_FREQUENCY_PENALTY", "0.3")),
+        max_completion_tokens=int(os.environ.get("LLM_MAX_TOKENS", "4096")),
+        timeout=float(os.environ.get("LLM_TIMEOUT", "300")),
+        #no default reasoning openai prefix o model shoud be supplied
+        reasoning_models=[],
+    )
+
+
 # Agent factories: each returns an AgentRunner given common kwargs.
 # Browser-use models use partial application over their LLM factory.
 AGENT_FACTORIES = {
@@ -94,6 +148,9 @@ AGENT_FACTORIES = {
     "claude-cu": lambda **kw: _make_claude_cu_agent(**kw),
     "kimi": lambda **kw: _make_kimi_agent(**kw),
     "qwen": lambda **kw: _make_qwen_agent(**kw),
+    "ollama": lambda **kw: _make_browser_use_agent(_make_ollama_llm, **kw),
+    #custom compatible browser-use endpoint
+    "openai-compat": lambda **kw: _make_browser_use_agent(_make_openai_compat_llm, **kw),
 }
 
 # --- ANSI colors ---
@@ -274,7 +331,7 @@ async def worker(
 
     # Start local server if needed
     if is_local:
-        server_proc = start_server(web_app_dir, port)
+        server_proc = start_server(web_app_dir, port, log_path=run_dir / f"server_{port}.log")
         if not wait_for_server(port, host=env_host):
             if server_proc:
                 stop_server(server_proc)
