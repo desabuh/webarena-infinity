@@ -440,9 +440,10 @@ async def worker(
             async with results_lock:
                 results.append(result)
 
-            # Restart browser if the previous task left it in a bad state
-            if needs_restart and not task_queue.empty() and hasattr(agent, "restart_session"):
-                print(f"  {tag} {YELLOW}Restarting browser session after error...{RESET}")
+            #start a new tak on a clean browser ; chrome/chromium max 6 connection problem (server never close /api/events)
+            if not task_queue.empty() and hasattr(agent, "restart_session"):
+                reason = "after error" if needs_restart else "task ended"
+                print(f"  {tag} {YELLOW}Restarting browser session {reason}...{RESET}")
                 try:
                     await agent.restart_session()
                     print(f"  {tag} {GREEN}Browser restarted OK{RESET}")
