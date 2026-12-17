@@ -1,5 +1,5 @@
 #!/bin/bash
-# The full LFM3-1.7B baseline: one job per app, every task, 15 steps (it us the script's defaults).
+# The default baseline: one job per app, every task, 15 steps (it us the script's defaults).
 # Run it on giano from the repo root:
 #   source ~/wai-env.sh
 #   cd $SCRATCH_DIR/webarena-infinity
